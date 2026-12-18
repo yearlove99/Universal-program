@@ -1,4 +1,109 @@
-self.log_message("▶ Запуск Мат. помощь")
+
+                def _is_allowed(row):
+                    cat = row["_Категория"]
+                    if cat is None:
+                        return True  # не наша категория — не фильтруем
+                    allowed = sprav_codes.get(cat, set())
+                    code = row["_Код должности"]
+                    return bool(code) and code.lower() != "nan" and code in allowed
+
+                before = len(result)
+                mask = result.apply(_is_allowed, axis=1)
+                result = result[mask].reset_index(drop=True)
+                removed = before - len(result)
+                if removed:
+                    self.log_message(
+                        f"🚫 Не положено (нет кода в справочнике для категории): {removed}"
+                    )
+
+                result = result.drop(columns=["_Категория", "_Код должности"],
+                                    errors='ignore')
+            elif "_Код должности" in result.columns:
+                result = result.drop(columns=["_Код должности"], errors='ignore')
+
+            result["Начало срока действия"] = pd.to_datetime(
+                result["Начало срока действия"], errors='coerce')
+            result["Конец срока действия"] = pd.to_datetime(
+                result["Конец срока действия"], errors='coerce')
+            result["Число"] = pd.to_numeric(result["Число"], errors='coerce').fillna(0)
+            result = result.sort_values(["Личный номер", "Начало срока действия"])
+
+            progress.update(0.9, "Сохранение", "")
+            out = self.save_results(result, "надбавки_свод", "Надбавки")
+            progress.close()
+            if out:
+                self.show_result_viewer(result, "Надбавки")
+        except Exception as e:
+            self.log_message(f"❌ Ошибка Надбавки: {e}")
+            import traceback; traceback.print_exc()
+            messagebox.showerror("Ошибка", str(e))
+
+# ---------- Программа «Мат. помощь» ----------
+
+    def run_matpomosh(self):
+        def create_interface(parent):
+            tk.Label(parent, text="Материальная помощь",
+                    font=('Comic Sans MS', 14, 'bold italic'),
+                    bg='#f0f4f8').pack(pady=5)
+            tk.Label(parent, text="Расчёт и сверка выплат материальной помощи",
+                    font=('Comic Sans MS', 12),
+                    bg='#f0f4f8').pack(pady=5)
+
+            btn_grid = tk.Frame(parent, bg='#f0f4f8')
+            btn_grid.pack(pady=10)
+
+            # Ряд 1
+            row_a = tk.Frame(btn_grid, bg='#f0f4f8')
+            row_a.pack(pady=5)
+
+            ModernButton(
+                row_a,
+                text="📂 Выбрать файлы и запустить",
+                command=self.run_matpomosh_logic,
+                fg_color='#6A1B9A',
+                hover_color='#8E24AA',
+                press_color='#4A148C',
+                width=250
+            ).pack(side=tk.LEFT, padx=10)
+
+            ModernButton(
+                row_a,
+                text="📋 Шаблон",
+                command=self.show_template_matpomosh,
+                fg_color='#FF9800',
+                hover_color='#FFA726',
+                press_color='#F57C00',
+                width=150
+            ).pack(side=tk.LEFT, padx=10)
+
+            # Ряд 2
+            row_b = tk.Frame(btn_grid, bg='#f0f4f8')
+            row_b.pack(pady=5)
+
+            ModernButton(
+                row_b,
+                text="❓ Объяснение",
+                command=self.show_explanation_matpomosh,
+                fg_color='#2196F3',
+                hover_color='#42A5F5',
+                press_color='#1976D2',
+                width=250
+            ).pack(side=tk.LEFT, padx=10)
+
+            ModernButton(
+                row_b,
+                text="🚫 Исключения",
+                command=self.open_exclusions_window,
+                fg_color='#D32F2F',
+                hover_color='#E53935',
+                press_color='#B71C1C',
+                width=150
+            ).pack(side=tk.LEFT, padx=10)
+
+        self.show_in_work_frame(create_interface, "🤝")
+
+    def run_matpomosh_logic(self):
+        self.log_message("▶ Запуск Мат. помощь")
         try:
             progress = ProgressWindow(self, "Загрузка", "Чтение файлов...")
             progress.update(0.1, "Файл выплат МП", "")
@@ -1350,771 +1455,3 @@ self.log_message("▶ Запуск Мат. помощь")
                 return
             
             render_card(matched[0])
-        
-        def render_card(emp):
-            for w in result_frame.winfo_children():
-                w.destroy()
-            
-            ln = emp['ln']
-            fio = emp['fio']
-            
-            head = ctk.CTkFrame(result_frame, fg_color='#3F51B5', corner_radius=10)
-            head.pack(fill=tk.X, pady=(0, 10))
-            ctk.CTkLabel(head, text=f"👤 {fio or 'ФИО не указано'}",
-                        font=('Comic Sans MS', 18, 'bold'),
-                        text_color='white').pack(anchor='w', padx=15, pady=(10, 0))
-            ctk.CTkLabel(head, text=f"Личный номер: {ln}",
-                        font=('Comic Sans MS', 13),
-                        text_color='white').pack(anchor='w', padx=15, pady=(0, 10))
-            
-            info = ctk.CTkFrame(result_frame, fg_color='#ffffff', corner_radius=8)
-            info.pack(fill=tk.X, pady=(0, 10))
-            rows = [
-                ("Филиал / Раздел", emp.get('unit') or '—'),
-                ("Код звания", emp.get('rank') or '—'),
-                ("Категория", emp.get('category') or '—'),
-            ]
-            for lbl, val in rows:
-                row = tk.Frame(info, bg='#ffffff')
-                row.pack(fill=tk.X, padx=15, pady=2)
-                tk.Label(row, text=f"{lbl}:", bg='#ffffff',
-                        font=('Comic Sans MS', 11, 'bold'),
-                        width=20, anchor='w').pack(side=tk.LEFT)
-                tk.Label(row, text=str(val), bg='#ffffff',
-                        font=('Comic Sans MS', 11), anchor='w').pack(side=tk.LEFT)
-            
-            tk.Label(result_frame, text="🎖️ Награды",
-                    font=('Comic Sans MS', 14, 'bold italic'),
-                    bg='#f0f4f8').pack(anchor='w', pady=(10, 5))
-            
-            emp_nagrady = data['nagrady'][data['nagrady']['Личный номер'] == ln]
-            if emp_nagrady.empty:
-                tk.Label(result_frame, text="Награды не найдены",
-                        font=('Comic Sans MS', 11, 'italic'),
-                        bg='#f0f4f8', fg='#777').pack(anchor='w')
-            else:
-                for _, nr in emp_nagrady.iterrows():
-                    nagrada = nr['Награда']
-                    du = nr['Дата указа']
-                    praw = self.get_pravilnaya_suma_nagrady(nagrada)
-                    card = ctk.CTkFrame(result_frame, fg_color='#ffffff', corner_radius=8)
-                    card.pack(fill=tk.X, pady=3)
-                    l1 = tk.Frame(card, bg='#ffffff')
-                    l1.pack(fill=tk.X, padx=10, pady=(8, 2))
-                    tk.Label(l1, text=f"🎖 {nagrada}", bg='#ffffff', fg='#1a1a2e',
-                            font=('Comic Sans MS', 12, 'bold')).pack(side=tk.LEFT)
-                    tk.Label(l1, text=f"положено: {praw if praw else '?'}",
-                            bg='#ffffff', fg='#00695C',
-                            font=('Comic Sans MS', 11, 'bold')).pack(side=tk.RIGHT)
-                    l2 = tk.Frame(card, bg='#ffffff')
-                    l2.pack(fill=tk.X, padx=10, pady=(0, 8))
-                    ds = du.strftime('%d.%m.%Y') if pd.notna(du) else '—'
-                    tk.Label(l2, text=f"Дата указа: {ds}", bg='#ffffff',
-                            fg='#555', font=('Comic Sans MS', 10)).pack(side=tk.LEFT)
-            
-            tk.Label(result_frame, text="💰 Выплаты",
-                    font=('Comic Sans MS', 14, 'bold italic'),
-                    bg='#f0f4f8').pack(anchor='w', pady=(15, 5))
-            
-            emp_nb = data['nadbavka'][data['nadbavka']['Личный номер'] == ln]
-            if emp_nb.empty:
-                tk.Label(result_frame, text="Выплаты не найдены",
-                        font=('Comic Sans MS', 11, 'italic'),
-                        bg='#f0f4f8', fg='#777').pack(anchor='w')
-            else:
-                total = 0
-                emp_nb = emp_nb.sort_values('Начало срока действия')
-                for _, nb in emp_nb.iterrows():
-                    s = nb['Начало срока действия']
-                    e = nb['Конец срока действия']
-                    ch = nb['Число']
-                    total += ch
-                    card = ctk.CTkFrame(result_frame, fg_color='#ffffff', corner_radius=8)
-                    card.pack(fill=tk.X, pady=2)
-                    line = tk.Frame(card, bg='#ffffff')
-                    line.pack(fill=tk.X, padx=10, pady=6)
-                    ss = s.strftime('%d.%m.%Y') if pd.notna(s) else '—'
-                    es = e.strftime('%d.%m.%Y') if pd.notna(e) else '—'
-                    tk.Label(line, text=f"{ss}  →  {es}", bg='#ffffff',
-                            fg='#1a1a2e', font=('Courier', 11)).pack(side=tk.LEFT)
-                    tk.Label(line, text=f"{ch}", bg='#ffffff',
-                            fg='#00695C',
-                            font=('Comic Sans MS', 11, 'bold'),
-                            width=10).pack(side=tk.RIGHT)
-                trow = tk.Frame(result_frame, bg='#f0f4f8')
-                trow.pack(fill=tk.X, pady=(5, 0))
-                tk.Label(trow, text=f"ИТОГО выплачено: {total}",
-                        font=('Comic Sans MS', 12, 'bold'),
-                        bg='#f0f4f8', fg='#1a1a2e').pack(anchor='e')
-            
-            tk.Label(result_frame, text="📊 Итог по каждой награде",
-                    font=('Comic Sans MS', 14, 'bold italic'),
-                    bg='#f0f4f8').pack(anchor='w', pady=(15, 5))
-            
-            if emp_nagrady.empty:
-                tk.Label(result_frame, text="—", font=('Comic Sans MS', 11),
-                        bg='#f0f4f8', fg='#777').pack(anchor='w')
-            else:
-                for _, nr in emp_nagrady.iterrows():
-                    nagrada = nr['Награда']
-                    du = nr['Дата указа']
-                    if pd.isna(du):
-                        continue
-                    p_s = du
-                    try:
-                        p_e = du.replace(year=du.year + 1) - timedelta(days=1)
-                    except ValueError:
-                        p_e = du.replace(year=du.year + 1, day=28) - timedelta(days=1)
-                    cov = self.get_covered_days(ln, p_s, p_e, data['nadbavka'])
-                    all_d = set()
-                    cur = p_s.date()
-                    while cur <= p_e.date():
-                        all_d.add(cur)
-                        cur += timedelta(days=1)
-                    miss = all_d - cov
-                    if not miss:
-                        st = "✅ Покрыто"; col = '#2E7D32'
-                    else:
-                        st = f"🔴 Пропущено дней: {len(miss)}"; col = '#C62828'
-                    row = tk.Frame(result_frame, bg='#ffffff')
-                    row.pack(fill=tk.X, pady=2)
-                    tk.Label(row, text=nagrada, bg='#ffffff',
-                            font=('Comic Sans MS', 11),
-                            anchor='w').pack(side=tk.LEFT, padx=10, pady=4)
-                    tk.Label(row, text=st, bg='#ffffff', fg=col,
-                            font=('Comic Sans MS', 11, 'bold'),
-                            anchor='e').pack(side=tk.RIGHT, padx=10, pady=4)
-        
-            tk.Label(result_frame,
-                    text="Введите личный номер или ФИО и нажмите 'Найти'",
-                    font=('Comic Sans MS', 13),
-                    bg='#f0f4f8', fg='#555').pack(pady=30)
-            
-            entry.bind('<Return>', lambda e: show_employee(search_var.get().strip()))
-
-    def show_result_viewer(self, df, title="Результат"):
-        win = ctk.CTkToplevel(self)
-        win.title(f"Просмотр: {title}")
-        win.geometry("1100x600")
-        win.minsize(800, 400)
-        
-        top = ctk.CTkFrame(win)
-        top.pack(fill=tk.X, padx=10, pady=10)
-        
-        ctk.CTkLabel(top, text="Поиск:",
-                    font=('Comic Sans MS', 12, 'bold')).pack(side=tk.LEFT, padx=(0, 8))
-        
-        search_var = tk.StringVar()
-        entry = ctk.CTkEntry(top, textvariable=search_var, width=300,
-                            placeholder_text="ЛН, ФИО или часть текста")
-        entry.pack(side=tk.LEFT, padx=(0, 10))
-        entry.focus_set()
-        
-        info_label = ctk.CTkLabel(top, text=f"Всего строк: {len(df)}",
-                                font=('Comic Sans MS', 12))
-        info_label.pack(side=tk.LEFT, padx=10)
-        
-        table_frame = tk.Frame(win)
-        table_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0, 10))
-        
-        columns = list(df.columns)
-        tree = ttk.Treeview(table_frame, columns=columns, show='headings', height=20)
-        for col in columns:
-            tree.heading(col, text=col)
-            tree.column(col, width=120, anchor='w')
-        
-        vsb = ttk.Scrollbar(table_frame, orient="vertical", command=tree.yview)
-        hsb = ttk.Scrollbar(table_frame, orient="horizontal", command=tree.xview)
-        tree.configure(yscrollcommand=vsb.set, xscrollcommand=hsb.set)
-        tree.grid(row=0, column=0, sticky='nsew')
-        vsb.grid(row=0, column=1, sticky='ns')
-        hsb.grid(row=1, column=0, sticky='ew')
-        table_frame.grid_rowconfigure(0, weight=1)
-        table_frame.grid_columnconfigure(0, weight=1)
-        
-        def fill_tree(data):
-            tree.delete(*tree.get_children())
-            for _, row in data.head(5000).iterrows():
-                vals = [str(v) if pd.notna(v) else '' for v in row]
-                tree.insert('', 'end', values=vals)
-            info_label.configure(text=f"Показано: {min(len(data), 5000)} из {len(data)}")
-        
-        fill_tree(df)
-        
-        def on_search(*args):
-            q = search_var.get().strip().lower()
-            if not q:
-                fill_tree(df)
-                return
-            mask = df.astype(str).apply(
-                lambda col: col.str.lower().str.contains(q, na=False, regex=False)
-            ).any(axis=1)
-            fill_tree(df[mask])
-        
-        search_var.trace_add('write', on_search)
-        
-        bottom = ctk.CTkFrame(win)
-        bottom.pack(fill=tk.X, padx=10, pady=(0, 10))
-        
-        def save_filtered():
-            q = search_var.get().strip().lower()
-            if q:
-                mask = df.astype(str).apply(
-                    lambda col: col.str.lower().str.contains(q, na=False, regex=False)
-                ).any(axis=1)
-                filtered = df[mask]
-            else:
-                filtered = df
-            path = self.save_results(filtered, "фильтр", "Результат")
-            if path:
-                messagebox.showinfo("Сохранено", f"Файл:\n{path}")
-        
-        ModernButton(bottom, text="💾 Сохранить отфильтрованное",
-                    command=save_filtered,
-                    fg_color='#4CAF50', hover_color='#66BB6A', press_color='#388E3C',
-                    width=250, height=36).pack(side=tk.LEFT, padx=5)
-        
-        ModernButton(bottom, text="✕ Закрыть",
-                    command=win.destroy,
-                    fg_color='#f44336', hover_color='#ef5350', press_color='#c62828',
-                    width=120, height=36).pack(side=tk.RIGHT, padx=5)
-    # ============================================================
-    # ЛОГИКА ПРОГРАММЫ "НАДБАВКИ ЗА НАГРАДЫ"
-    # ============================================================
-    
-    def check_exclusions_nagrady(self, lichny_nomer, period_start, period_end, veselo_df):
-        """
-        Проверяет исключения за период медали.
-        Возвращает (has_exclusion, reasons).
-        
-        Условия исключения:
-        - Вид мероприятия = 'Исключение в/со прод.службы' в период мероприятия
-        - ШтатнДолжн = 99999999 в период должности
-        - Категория сотрудников = 98 или 99 (без периода)
-        - Вид отсутствия ∈ {'Самовольное оставление ВЧ',
-                            'Без вести пропавший',
-                            'Плен'} в период отсутствия
-        """
-        emp_data = veselo_df[veselo_df['Личный номер'] == lichny_nomer]
-        if emp_data.empty:
-            return False, []
-        
-        reasons = []
-        
-        # Виды отсутствия, при которых надбавка не положена
-        EXCLUDED_ABSENCE = {
-            'Самовольное оставление ВЧ',
-            'Без вести пропавший',
-            'Плен',
-        }
-        
-        def overlaps(s, e, ps, pe):
-            """Пересекается ли [s; e] с [ps; pe]?"""
-            if pd.isna(s) and pd.isna(e):
-                return True  # нет данных о периоде — считаем, что действует всегда
-            if pd.isna(s) and pd.notna(e):
-                return e >= ps
-            if pd.notna(s) and pd.isna(e):
-                return s <= pe
-            return (s <= pe) and (e >= ps)
-        
-        for _, row in emp_data.iterrows():
-            # ---- 1. Вид мероприятия (период мероприятия) ----
-            event_type = str(row.get('Вид мероприятия', '') or '')
-            s_m = row.get('Начало мероприятия')
-            e_m = row.get('Конец мероприятия')
-            if 'Исключение' in event_type and ('прод' in event_type.lower()):
-                if overlaps(s_m, e_m, period_start, period_end):
-                    reasons.append(f"Мероприятие: {event_type}")
-            
-            # ---- 2. Код должности (период должности) ----
-            position_code = str(row.get('ШтатнДолжн', '') or '').strip()
-            s_p = row.get('Начало должности')
-            e_p = row.get('Конец должности')
-            if position_code == '99999999':
-                if overlaps(s_p, e_p, period_start, period_end):
-                    reasons.append("Код должности 99999999")
-            
-            # ---- 3. Категория сотрудников (без периода) ----
-            category = str(row.get('Категория сотрудников', '') or '').strip()
-            if category in ['98', '99']:
-                reasons.append(f"Категория сотрудников {category}")
-            
-            # ---- 4. Вид отсутствия (период отсутствия) ----
-            absence = str(row.get('Вид отсутствия', '') or '').strip()
-            s_a = row.get('Начало отсутствия')
-            e_a = row.get('Конец отсутствия')
-            if absence in EXCLUDED_ABSENCE:
-                if overlaps(s_a, e_a, period_start, period_end):
-                    reasons.append(f"Отсутствие: {absence}")
-        
-        return len(reasons) > 0, reasons
-
-    def check_exclusions_nagrady_days(self, lichny_nomer, period_start, period_end, veselo_df):
-        """
-        Возвращает (has_exclusion, reasons, excluded_days).
-        Причины добавляются ТОЛЬКО если день реально попал в excluded_days.
-        """
-        emp_data = veselo_df[veselo_df['Личный номер'] == lichny_nomer]
-        if emp_data.empty:
-            return False, [], set()
-
-        reasons = []
-        excluded_days = set()
-
-        all_days = set()
-        cur = period_start.date()
-        while cur <= period_end.date():
-            all_days.add(cur)
-            cur += timedelta(days=1)
-
-        EXCLUDED_ABSENCE = {
-            'Самовольное оставление ВЧ',
-            'Без вести пропавший',
-            'Плен',
-        }
-
-        def add_days(s, e):
-            """Возвращает True, если хотя бы один день попал в excluded_days."""
-            if pd.isna(s) and pd.isna(e):
-                return False
-            if pd.isna(s):
-                s_use = period_start
-                e_use = min(e, period_end)
-            elif pd.isna(e):
-                s_use = max(s, period_start)
-                e_use = period_end
-            else:
-                s_use = max(s, period_start)
-                e_use = min(e, period_end)
-
-            if s_use > e_use:
-                return False
-
-            added = False
-            cur = s_use.date()
-            last = e_use.date()
-            while cur <= last:
-                if cur not in excluded_days:
-                    excluded_days.add(cur)
-                added = True
-                cur += timedelta(days=1)
-            return added
-
-        for _, row in emp_data.iterrows():
-            s_m = row.get('Начало мероприятия')
-            e_m = row.get('Конец мероприятия')
-
-            # ---- 1. Вид мероприятия ----
-            event_type = str(row.get('Вид мероприятия', '') or '')
-            if 'Исключение' in event_type and 'прод' in event_type.lower():
-                if add_days(s_m, e_m):
-                    reasons.append(f"Мероприятие: {event_type}")
-
-            # ---- 2. Категория сотрудников ----
-            category = str(row.get('Категория сотрудников', '') or '').strip()
-            if category in ['98', '99']:
-                if add_days(s_m, e_m):
-                    reasons.append(f"Категория сотрудников {category}")
-
-            # ---- 3. Код должности ----
-            position_code = str(row.get('ШтатнДолжн', '') or '').strip()
-            if position_code == '99999999':
-                if add_days(row.get('Начало должности'), row.get('Конец должности')):
-                    reasons.append("Код должности 99999999")
-
-            # ---- 4. Вид отсутствия ----
-            absence = str(row.get('Вид отсутствия', '') or '').strip()
-            if absence in EXCLUDED_ABSENCE:
-                if add_days(row.get('Начало отсутствия'), row.get('Конец отсутствия')):
-                    reasons.append(f"Отсутствие: {absence}")
-
-        reasons = list(dict.fromkeys(reasons))
-        return len(excluded_days) > 0, reasons, excluded_days
-    def get_covered_days(self, lichny, period_start, period_end, nadbavka_df):
-        """Возвращает множество дней из периода, покрытых выплатами."""
-        covered = set()
-        emp_nadbavki = nadbavka_df[nadbavka_df['Личный номер'] == lichny]
-        
-        for _, nb_row in emp_nadbavki.iterrows():
-            start = nb_row['Начало срока действия']
-            end = nb_row['Конец срока действия']
-            
-            if pd.isna(start) or pd.isna(end):
-                continue
-            
-            inter_start = max(start, period_start)
-            inter_end = min(end, period_end)
-            
-            if inter_start <= inter_end:
-                current = inter_start.date()
-                last = inter_end.date()
-                while current <= last:
-                    covered.add(current)
-                    current += timedelta(days=1)
-        
-        return covered
-    def get_pravilnaya_suma_nagrady(self, nagrada):
-        """Возвращает положенную сумму за награду"""
-        nagrada_str = str(nagrada).lower()
-        for key, value in NAGRADY_SUMMY.items():
-            if key.lower() in nagrada_str:
-                return value
-        return None
-    
-    def run_nagrady_logic(self):
-        """Надбавки за награды — каждая медаль отдельно, учёт пересечений медалей"""
-        self.log_message("▶ Запуск Надбавки за награды")
-        try:
-            progress = ProgressWindow(self, "Загрузка файлов", "Загрузка данных...")
-
-            # ============================================================
-            # 1. Весело (15 колонок)
-            # ============================================================
-            progress.update(0.1, "Загрузка Весело", "Файл 1/3")
-            veselo_df = self.load_excel_no_header("Выберите файл 'Весело'")
-            if veselo_df is None:
-                progress.close()
-                return
-            if len(veselo_df.columns) < 15:
-                self.log_message(
-                    f"⚠️ В 'Весело' только {len(veselo_df.columns)} колонок, ожидается 15")
-                messagebox.showwarning("Внимание",
-                    f"В файле 'Весело' {len(veselo_df.columns)} колонок.\n"
-                    "Ожидается 15 колонок.")
-            rename_map = {
-                0: 'Личный номер', 1: 'Лицо', 2: 'Код звания', 3: 'ФИО',
-                4: 'Раздел персонала', 5: 'Категория сотрудников',
-                6: 'Вид мероприятия', 7: 'Начало мероприятия', 8: 'Конец мероприятия',
-                9: 'ШтатнДолжн', 10: 'Начало должности', 11: 'Конец должности',
-                12: 'Вид отсутствия', 13: 'Начало отсутствия', 14: 'Конец отсутствия',
-            }
-            veselo_df = veselo_df.rename(columns=rename_map)
-            veselo_df['Личный номер'] = veselo_df['Личный номер'].astype(str).str.strip()
-            for col in ['Начало мероприятия', 'Конец мероприятия',
-                        'Начало должности', 'Конец должности',
-                        'Начало отсутствия', 'Конец отсутствия']:
-                if col in veselo_df.columns:
-                    veselo_df[col] = pd.to_datetime(veselo_df[col], errors='coerce')
-            self.log_message(f"✅ Загружено 'Весело': {len(veselo_df)} записей")
-
-            # ============================================================
-            # 2. Надбавка за награды
-            # ============================================================
-            progress.update(0.3, "Загрузка Надбавка", "Файл 2/3")
-            nadbavka_df = self.load_excel_no_header("Выберите файл 'Надбавка за награды'")
-            if nadbavka_df is None:
-                progress.close()
-                return
-            ncols = ['Личный номер', 'ФИО', 'Число', 'Начало срока действия', 'Конец срока действия']
-            for i in range(min(len(ncols), len(nadbavka_df.columns))):
-                nadbavka_df[ncols[i]] = nadbavka_df.iloc[:, i]
-            nadbavka_df['Начало срока действия'] = pd.to_datetime(nadbavka_df['Начало срока действия'], errors='coerce')
-            nadbavka_df['Конец срока действия'] = pd.to_datetime(nadbavka_df['Конец срока действия'], errors='coerce')
-            nadbavka_df['Число'] = pd.to_numeric(nadbavka_df['Число'], errors='coerce').fillna(0)
-            nadbavka_df['Личный номер'] = nadbavka_df['Личный номер'].astype(str).str.strip()
-            self.log_message(f"✅ Загружено 'Надбавка': {len(nadbavka_df)} записей")
-
-            # ============================================================
-            # 3. Награды
-            # ============================================================
-            progress.update(0.5, "Загрузка Награды", "Файл 3/3")
-            nagrady_df = self.load_excel_no_header("Выберите файл 'Награды'")
-            if nagrady_df is None:
-                progress.close()
-                return
-            gcols = ['Личный номер', 'ФИО', 'Награда', 'Дата указа']
-            for i in range(min(len(gcols), len(nagrady_df.columns))):
-                nagrady_df[gcols[i]] = nagrady_df.iloc[:, i]
-            nagrady_df['Дата указа'] = pd.to_datetime(nagrady_df['Дата указа'], errors='coerce')
-            nagrady_df['Личный номер'] = nagrady_df['Личный номер'].astype(str).str.strip()
-            self.log_message(f"✅ Загружено 'Награды': {len(nagrady_df)} записей")
-
-            veselo_df = self.apply_exclusions(veselo_df)
-            nadbavka_df = self.apply_exclusions(nadbavka_df)
-            nagrady_df = self.apply_exclusions(nagrady_df)
-
-            # ============================================================
-            # Формируем список наград с их годовыми периодами
-            # ============================================================
-            awards = []
-            for _, nr in nagrady_df.iterrows():
-                ln = nr['Личный номер']
-                nagrada = nr['Награда']
-                du = nr['Дата указа']
-                fio = nr['ФИО'] if pd.notna(nr['ФИО']) else ''
-                if pd.isna(du) or pd.isna(ln):
-                    continue
-                praw = self.get_pravilnaya_suma_nagrady(nagrada)
-                if praw is None:
-                    self.log_message(f"⚠️ Неизвестная награда: {nagrada}")
-                    continue
-                p_start = du
-                try:
-                    p_end = du.replace(year=du.year + 1) - timedelta(days=1)
-                except ValueError:
-                    p_end = du.replace(year=du.year + 1, day=28) - timedelta(days=1)
-                awards.append({
-                    'ln': ln, 'fio': fio, 'nagrada': nagrada,
-                    'data_ukaza': du, 'summa': praw,
-                    'p_start': p_start, 'p_end': p_end
-                })
-
-            awards_by_ln = {}
-            for a in awards:
-                awards_by_ln.setdefault(a['ln'], []).append(a)
-
-            # ============================================================
-            # Вспомогательные функции
-            # ============================================================
-            def get_suma_on_date(ln, date, df):
-                """Сумма фактических выплат за день."""
-                emp = df[df['Личный номер'] == ln]
-                total = 0
-                found = False
-                for _, r in emp.iterrows():
-                    s = r['Начало срока действия']
-                    e = r['Конец срока действия']
-                    if pd.notna(s) and pd.notna(e):
-                        if s.date() <= date <= e.date():
-                            total += r['Число']
-                            found = True
-                return total if found else None
-
-            def get_required_on_date(ln, date, awards_by_ln):
-                """Положено по всем активным медалям на этот день (без исключений)."""
-                total = 0
-                for a in awards_by_ln.get(ln, []):
-                    if a['p_start'].date() <= date <= a['p_end'].date():
-                        total += a['summa']
-                return total
-
-            # ============================================================
-            # ОСНОВНОЙ РАСЧЕТ — группируем по наборам активных медалей
-            # ============================================================
-            progress.update(0.7, "Расчет", "Анализ наград...")
-            results = []
-
-            # Проходим по каждому сотруднику
-            for ln, emp_awards in awards_by_ln.items():
-                fio = emp_awards[0]['fio'] if emp_awards else ''
-
-                # Границы периода: от минимальной даты указа до максимального конца
-                min_start = min(a['p_start'] for a in emp_awards)
-                max_end = max(a['p_end'] for a in emp_awards)
-
-                # Собираем "точки изменения" — все начала и концы+1 для каждой медали
-                points = set()
-                for a in emp_awards:
-                    points.add(a['p_start'].date())
-                    points.add((a['p_end'] + timedelta(days=1)).date())
-                points.add(min_start.date())
-                points.add((max_end + timedelta(days=1)).date())
-                points = sorted(points)
-
-                # Разбиваем на отрезки
-                segments = []
-                for i in range(len(points) - 1):
-                    s_seg = points[i]
-                    e_seg = points[i + 1] - timedelta(days=1)
-                    if s_seg > e_seg:
-                        continue
-                    # Какие медали активны в этом отрезке?
-                    active = [
-                        a for a in emp_awards
-                        if a['p_start'].date() <= s_seg and a['p_end'].date() >= e_seg
-                    ]
-                    if not active:
-                        continue
-                    segments.append({'s': s_seg, 'e': e_seg, 'active': active})
-
-                # Сливаем соседние отрезки с одинаковым набором активных медалей
-                merged = []
-                for seg in segments:
-                    key = tuple(sorted(a['nagrada'] for a in seg['active']))
-                    if merged and merged[-1]['key'] == key:
-                        merged[-1]['e'] = seg['e']
-                    else:
-                        merged.append({
-                            'key': key,
-                            's': seg['s'],
-                            'e': seg['e'],
-                            'active': seg['active'],
-                        })
-
-                # Теперь по каждому отрезку формируем строку
-                for seg in merged:
-                    active = seg['active']
-                    s_date = seg['s']
-                    e_date = seg['e']
-
-                    nagrady_str = '; '.join(a['nagrada'] for a in active)
-                    daty_str = '; '.join(a['data_ukaza'].strftime('%d.%m.%Y') for a in active)
-                    polozheno = sum(a['summa'] for a in active)
-
-                    # Исключения — объединяем по всем активным медалям
-                    # Период для проверки — [s_date; e_date]
-                    p_s_dt = datetime.combine(s_date, datetime.min.time())
-                    p_e_dt = datetime.combine(e_date, datetime.min.time())
-
-                    has_excl, reasons, excluded_days = self.check_exclusions_nagrady_days(
-                        ln, p_s_dt, p_e_dt, veselo_df)
-
-                    total_days = (e_date - s_date).days + 1
-                    days_covered = set()
-                    days_missing = set()
-
-                    cur = s_date
-                    while cur <= e_date:
-                        if cur in excluded_days:
-                            cur += timedelta(days=1)
-                            continue
-
-                        required = get_required_on_date(ln, cur, awards_by_ln)
-                        actual = get_suma_on_date(ln, cur, nadbavka_df)
-                        if actual is None:
-                            actual = 0
-
-                        if actual >= required:
-                            days_covered.add(cur)
-                        else:
-                            days_missing.add(cur)
-
-                        cur += timedelta(days=1)
-
-                    # Пропущенные периоды
-                    missing_periods_str = '-'
-                    if days_missing:
-                        periods = self.group_consecutive_dates(days_missing)
-                        missing_periods_str = '; '.join(
-                            f"{sd.strftime('%d.%m.%Y')} - {ed.strftime('%d.%m.%Y')}"
-                            for sd, ed in periods
-                        )
-
-                    # Детали увеличения для этого отрезка
-                    day_b = s_date - timedelta(days=1)
-                    required_before = get_required_on_date(ln, day_b, awards_by_ln)
-                    required_at_start = get_required_on_date(ln, s_date, awards_by_ln)
-                    required_at_end_next = get_required_on_date(
-                        ln, e_date + timedelta(days=1), awards_by_ln)
-
-                    # "Было" — до начала этого набора
-                    # "Стало" — в начале набора
-                    if required_at_start > required_before:
-                        flag_inc = 'Да'
-                        inc_info = f"Было: {required_before} → Стало: {required_at_start}"
-                    elif required_at_start == required_before:
-                        flag_inc = 'Нет'
-                        inc_info = f"Было: {required_before} → Стало: {required_at_start}"
-                    else:
-                        flag_inc = 'Нет'
-                        inc_info = f"Было: {required_before} → Стало: {required_at_start}"
-
-                    # Статус
-                    days_to_check = total_days - len(excluded_days)
-                    fully_excluded = has_excl and days_to_check == 0
-
-                    if fully_excluded:
-                        status = 'Исключен (не положено)'
-                        mcnt = 0
-                        missing_periods_str = '-'
-                    elif days_missing:
-                        status = 'НЕДОПЛАТА (пропущены дни)'
-                        mcnt = len(days_missing)
-                    else:
-                        status = 'Выплачено полностью'
-                        mcnt = 0
-
-                    results.append({
-                        'Личный номер': ln,
-                        'ФИО': fio,
-                        'Награда': nagrady_str,
-                        'Дата указа': daty_str,
-                        'Период (год от указа)':
-                            f"{s_date.strftime('%d.%m.%Y')} - {e_date.strftime('%d.%m.%Y')}",
-                        'Всего дней в периоде': total_days,
-                        'Покрыто дней': len(days_covered),
-                        'Пропущено дней': mcnt,
-                        'Положено': polozheno,
-                        'Статус': status,
-                        'Надбавка увеличена': flag_inc,
-                        'Детали увеличения': inc_info,
-                        'Причины исключения': '; '.join(reasons) if reasons else '-',
-                        'Периоды выплат': '-',
-                        'Пропущенные периоды': missing_periods_str
-                    })
-
-            progress.update(0.95, "Формирование", "Подготовка отчета...")
-            if not results:
-                progress.close()
-                self.log_message("⚠️ Нет данных!")
-                messagebox.showwarning("Внимание", "Нет данных для обработки наград!")
-                return
-
-            result_df = pd.DataFrame(results)
-
-            # ============================================================
-            # СТАТИСТИКА
-            # ============================================================
-            self.log_message("=" * 60)
-            self.log_message("📊 СТАТИСТИКА:")
-            nedoplaty = result_df[result_df['Статус'] == 'НЕДОПЛАТА (пропущены дни)']
-            ne_uvel = result_df[result_df['Надбавка увеличена'] == 'Нет']
-            self.log_message(f"   Всего наград: {len(result_df)}")
-            self.log_message(f"   Исключено: {len(result_df[result_df['Статус'] == 'Исключен (не положено)'])}")
-            self.log_message(f"   НЕДОПЛАТ: {len(nedoplaty)}")
-            self.log_message(f"   НЕ УВЕЛИЧЕНА: {len(ne_uvel)}")
-            self.log_message("=" * 60)
-            progress.close()
-
-            # ============================================================
-            # СОХРАНЕНИЕ
-            # ============================================================
-            output_file = self.save_results(result_df, "надбавки_за_награды", "Результат")
-            if output_file:
-                try:
-                    with pd.ExcelWriter(output_file, engine='openpyxl',
-                                        mode='a', if_sheet_exists='replace') as writer:
-                        if not nedoplaty.empty:
-                            nedoplaty.to_excel(writer, sheet_name='Недоплаты', index=False)
-                        if not ne_uvel.empty:
-                            ne_uvel.to_excel(writer, sheet_name='Не увеличена', index=False)
-                except Exception as e:
-                    self.log_message(f"⚠️ Ошибка добавления листов: {e}")
-
-                try:
-                    self.show_result_viewer(result_df, "Надбавки за награды")
-                except Exception:
-                    pass
-
-                messagebox.showinfo("Успех",
-                    f"✅ Расчет завершен!\n\n"
-                    f"📊 Всего наград: {len(result_df)}\n"
-                    f"🔴 Недоплат: {len(nedoplaty)}\n"
-                    f"🟡 Не увеличена: {len(ne_uvel)}\n\n"
-                    f"📁 Файл сохранен:\n{output_file}")
-
-        except Exception as e:
-            self.log_message(f"❌ ОШИБКА: {str(e)}")
-            import traceback
-            traceback.print_exc()
-            messagebox.showerror("Ошибка", f"Произошла ошибка:\n{str(e)}")
-
-        except Exception as e:
-            self.log_message(f"❌ ОШИБКА: {str(e)}")
-            import traceback
-            traceback.print_exc()
-            messagebox.showerror("Ошибка", f"Произошла ошибка:\n{str(e)}")
-
-
-if __name__ == "__main__":
-    config_path = resource_path("config.json")
-    if not os.path.exists(config_path):
-        try:
-            with open(config_path, 'w', encoding='utf-8') as f:
-                json.dump(DEFAULT_CONFIG, f, ensure_ascii=False, indent=4)
-        except Exception as e:
-            print(f"Не удалось создать config.json: {e}")
-    
-    app = MainApp()
-    app.mainloop()
